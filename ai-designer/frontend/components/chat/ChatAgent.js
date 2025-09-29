@@ -2,18 +2,20 @@
 import { useState, useRef, useEffect } from 'react'
 import axios from 'axios'
 
+const BACKEND_URL = 'http://localhost:8000'
+
 export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
   const [messages, setMessages] = useState([{
     type: 'bot',
-    content: '¡Hola! Soy tu agente de diseño. Puedo crear logos, posters y empaques. ¿Qué necesitas hoy?',
+    content: '¡Hola! Soy tu agente de diseño impulsado por IA. Puedo crear logos, posters y empaques. ¿Qué necesitas hoy?',
     timestamp: new Date()
   }])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [sessionId] = useState(() => Math.random().toString(36).substr(2, 9))
   const [context, setContext] = useState({
-    lastLogo: null,
     selectedObjects: [],
-    currentFlow: null // 'logo', 'poster', 'package', 'edit'
+    lastGeneratedType: null
   })
   const messagesEndRef = useRef()
 
@@ -23,16 +25,16 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
 
   useEffect(() => {
     setContext(prev => ({ ...prev, selectedObjects }))
+    
+    // Notificar al usuario cuando selecciona objetos
+    if (selectedObjects.length > 0 && messages[messages.length - 1].type !== 'system') {
+      setMessages(prev => [...prev, {
+        type: 'system',
+        content: `✓ ${selectedObjects.length} objeto(s) del canvas agregado(s) al contexto. Puedo usarlos como referencia.`,
+        timestamp: new Date()
+      }])
+    }
   }, [selectedObjects])
-
-  const quickReplies = {
-    initial: ['Logo para cafetería', 'Poster promocional', 'Empaque producto'],
-    logo_style: ['Minimalista', 'Vintage', 'Moderno', 'Orgánico'],
-    logo_colors: ['Colores cálidos', 'Azul y blanco', 'Verde natural', 'Monocromático'],
-    poster_format: ['A4 vertical', 'Instagram cuadrado', '16:9 horizontal', 'Story vertical'],
-    poster_style: ['Vibrante', 'Elegante', 'Minimalista', 'Llamativo'],
-    package_type: ['Bolsa café 250g', 'Caja rígida', 'Sobre flexible', 'Frasco vidrio']
-  }
 
   const processMessage = async (userMessage) => {
     const newMessages = [...messages, {
@@ -45,26 +47,33 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
     setIsLoading(true)
 
     try {
-      // Aquí iría la lógica del agente inteligente
-      const botResponse = await generateBotResponse(userMessage, context)
+      // Llamar al backend con OpenAI
+      const response = await axios.post(`${BACKEND_URL}/chat`, {
+        session_id: sessionId,
+        message: userMessage,
+        selected_objects: context.selectedObjects
+      })
+
+      const { message, should_generate, generation_prompt, quick_replies } = response.data
       
+      // Agregar respuesta del bot
       setMessages(prev => [...prev, {
         type: 'bot',
-        content: botResponse.message,
+        content: message,
         timestamp: new Date(),
-        quickReplies: botResponse.quickReplies,
-        action: botResponse.action
+        quickReplies: quick_replies || []
       }])
 
-      // Ejecutar acción si existe
-      if (botResponse.action) {
-        await executeAction(botResponse.action)
+      // Si debe generar, llamar al endpoint de generación
+      if (should_generate && generation_prompt) {
+        await generateDesign(generation_prompt)
       }
 
     } catch (error) {
+      console.error('Error:', error)
       setMessages(prev => [...prev, {
         type: 'bot',
-        content: 'Lo siento, hubo un error. ¿Puedes intentar de nuevo?',
+        content: 'Lo siento, hubo un error al procesar tu mensaje. ¿Puedes intentar de nuevo?',
         timestamp: new Date()
       }])
     }
@@ -72,89 +81,58 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
     setIsLoading(false)
   }
 
-  const generateBotResponse = async (message, ctx) => {
-    const lowerMsg = message.toLowerCase()
-    
-    // Lógica de flujo de logos
-    if (lowerMsg.includes('logo')) {
-      if (!ctx.currentFlow || ctx.currentFlow !== 'logo') {
-        setContext(prev => ({ ...prev, currentFlow: 'logo', logoParams: {} }))
-        return {
-          message: '¡Perfecto! Voy a ayudarte a crear un logo. Para hacer el mejor diseño necesito saber:',
-          quickReplies: quickReplies.logo_style,
-          action: null
-        }
-      } else {
-        // Continuar flujo de logo
-        return {
-          message: 'Excelente elección. ¿Qué colores prefieres?',
-          quickReplies: quickReplies.logo_colors,
-          action: null
-        }
-      }
-    }
+  const generateDesign = async (prompt) => {
+    try {
+      setMessages(prev => [...prev, {
+        type: 'system',
+        content: '⏳ Generando diseño...',
+        timestamp: new Date()
+      }])
 
-    // Lógica de flujo de posters
-    if (lowerMsg.includes('poster')) {
-      if (!ctx.lastLogo && ctx.selectedObjects.length === 0) {
-        return {
-          message: 'Para crear un poster necesito que primero selecciones un logo del canvas o creemos uno nuevo. ¿Qué prefieres?',
-          quickReplies: ['Crear logo primero', 'Usar logo existente'],
-          action: null
-        }
-      }
-      return {
-        message: 'Perfecto, voy a crear un poster. ¿Qué formato necesitas?',
-        quickReplies: quickReplies.poster_format,
-        action: null
-      }
-    }
+      // Determinar tipo de diseño basado en el prompt
+      let designType = 'logo'
+      if (prompt.toLowerCase().includes('poster')) designType = 'poster'
+      if (prompt.toLowerCase().includes('package') || prompt.toLowerCase().includes('empaque')) designType = 'package'
 
-    // Generar diseño
-    if (lowerMsg.includes('generar') || lowerMsg.includes('crear')) {
-      return {
-        message: 'Generando tu diseño...',
-        quickReplies: null,
-        action: { type: 'generate', params: ctx }
-      }
-    }
+      const response = await axios.post(`${BACKEND_URL}/generate`, {
+        prompt: prompt,
+        type: designType,
+        style: null,
+        colors: null,
+        format: null
+      })
 
-    return {
-      message: `Entiendo que quieres: "${message}". ¿Podrías ser más específico? Puedo ayudarte con logos, posters o empaques.`,
-      quickReplies: quickReplies.initial,
-      action: null
-    }
-  }
+      if (response.data.success) {
+        // Agregar diseños al canvas
+        response.data.designs.forEach(design => {
+          onCanvasAdd({
+            type: design.type,
+            content: {
+              url: design.url,
+              prompt: design.prompt,
+              alt: `${design.type} generado`
+            },
+            metadata: design.metadata
+          })
+        })
 
-  const executeAction = async (action) => {
-    if (action.type === 'generate') {
-      // Simular generación de diseño
-      setTimeout(() => {
-        const mockDesigns = generateMockDesigns(action.params)
-        mockDesigns.forEach(design => onCanvasAdd(design))
-        
+        setContext(prev => ({ ...prev, lastGeneratedType: designType }))
+
         setMessages(prev => [...prev, {
           type: 'bot',
-          content: `He creado ${mockDesigns.length} variaciones y las agregué al canvas. ¿Te gustan o quieres que haga ajustes?`,
+          content: `✅ He creado ${response.data.designs.length} variaciones de ${designType} y las agregué al canvas. ¿Te gustan o quieres que haga ajustes?`,
           timestamp: new Date()
         }])
-      }, 2000)
-    }
-  }
+      }
 
-  const generateMockDesigns = (params) => {
-    const designs = []
-    for (let i = 0; i < 3; i++) {
-      designs.push({
-        type: params.currentFlow || 'logo',
-        content: {
-          prompt: `Design ${i + 1}`,
-          url: null // Aquí iría la URL real de la imagen generada
-        },
-        metadata: { ...params, variation: i + 1 }
-      })
+    } catch (error) {
+      console.error('Error generando:', error)
+      setMessages(prev => [...prev, {
+        type: 'bot',
+        content: 'Hubo un error al generar el diseño. Por favor intenta de nuevo.',
+        timestamp: new Date()
+      }])
     }
-    return designs
   }
 
   const sendMessage = () => {
@@ -172,11 +150,11 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
     <div className="h-full flex flex-col bg-gray-800">
       {/* Header */}
       <div className="p-4 border-b border-gray-700">
-        <h2 className="text-white font-semibold">Agente de Diseño</h2>
+        <h2 className="text-white font-semibold">Agente de Diseño IA</h2>
         <p className="text-gray-400 text-sm">
           {context.selectedObjects.length > 0 
-            ? `${context.selectedObjects.length} objetos seleccionados` 
-            : 'Listo para crear diseños'
+            ? `${context.selectedObjects.length} objeto(s) en contexto` 
+            : 'Powered by OpenAI GPT-4'
           }
         </p>
       </div>
@@ -184,20 +162,29 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
       {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.map((msg, idx) => (
-          <div key={idx} className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-sm rounded-lg px-3 py-2 ${
-              msg.type === 'user' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-100'
+          <div 
+            key={idx} 
+            className={`flex ${
+              msg.type === 'user' ? 'justify-end' : 
+              msg.type === 'system' ? 'justify-center' : 
+              'justify-start'
+            }`}
+          >
+            <div className={`rounded-lg px-3 py-2 ${
+              msg.type === 'user' ? 'bg-blue-600 text-white max-w-sm' :
+              msg.type === 'system' ? 'bg-gray-600/50 text-gray-300 text-xs italic max-w-md' :
+              'bg-gray-700 text-gray-100 max-w-sm'
             }`}>
-              <p className="text-sm">{msg.content}</p>
+              <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
               
               {/* Quick Replies */}
-              {msg.quickReplies && (
+              {msg.quickReplies && msg.quickReplies.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {msg.quickReplies.map((reply, i) => (
                     <button
                       key={i}
                       onClick={() => handleQuickReply(reply)}
-                      className="bg-gray-600 hover:bg-gray-500 text-white px-2 py-1 rounded text-xs"
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded text-xs transition-colors"
                     >
                       {reply}
                     </button>
@@ -205,9 +192,11 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
                 </div>
               )}
               
-              <p className="text-xs opacity-70 mt-1">
-                {msg.timestamp.toLocaleTimeString()}
-              </p>
+              {msg.type !== 'system' && (
+                <p className="text-xs opacity-70 mt-1">
+                  {msg.timestamp.toLocaleTimeString()}
+                </p>
+              )}
             </div>
           </div>
         ))}
@@ -233,18 +222,24 @@ export default function ChatAgent({ onCanvasAdd, selectedObjects = [] }) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
-            placeholder="Ej: Crea un logo para mi cafetería..."
+            placeholder="Ej: Crea un logo minimalista para mi cafetería..."
             className="flex-1 bg-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             disabled={isLoading}
           />
           <button
             onClick={sendMessage}
             disabled={!input.trim() || isLoading}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white px-4 py-2 rounded-lg text-sm"
+            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white px-4 py-2 rounded-lg text-sm transition-colors"
           >
             Enviar
           </button>
         </div>
+        
+        {context.selectedObjects.length > 0 && (
+          <div className="mt-2 text-xs text-gray-400">
+            💡 Tip: Los objetos seleccionados están en el contexto de la conversación
+          </div>
+        )}
       </div>
     </div>
   )

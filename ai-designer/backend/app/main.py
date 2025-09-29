@@ -2,9 +2,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
-import httpx
 import os
 from dotenv import load_dotenv
+from chat_service import chat_service
 
 load_dotenv()
 
@@ -20,30 +20,54 @@ app.add_middleware(
 )
 
 # Models
+class ChatMessage(BaseModel):
+    session_id: str
+    message: str
+    selected_objects: Optional[List[dict]] = []
+
 class GenerateRequest(BaseModel):
     prompt: str
-    type: str  # 'logo', 'poster', 'package'
+    type: str
     style: Optional[str] = None
     colors: Optional[str] = None
     format: Optional[str] = None
 
 class EditRequest(BaseModel):
     image_url: str
-    operation: str  # 'remove_bg', 'recolor', 'upscale'
+    operation: str
     parameters: Optional[dict] = None
 
 # Routes
 @app.get("/")
 async def root():
-    return {"message": "AI Designer Backend running"}
+    return {"message": "AI Designer Backend running with OpenAI"}
 
+@app.post("/chat")
+async def chat_endpoint(chat_msg: ChatMessage):
+    """Endpoint de chat inteligente con OpenAI"""
+    print(f"📨 Mensaje recibido: {chat_msg.message}")
+    print(f"📦 Session ID: {chat_msg.session_id}")
+    print(f"🎯 Objetos seleccionados: {len(chat_msg.selected_objects)}")
+    try:
+        response = chat_service.process_message(
+            session_id=chat_msg.session_id,
+            user_message=chat_msg.message,
+            selected_objects=chat_msg.selected_objects
+        )
+        print(f"✅ Respuesta generada: {response['message'][:100]}")
+        return response
+    except Exception as e:
+        print(f"❌ ERROR: {str(e)}")
+        print(f"❌ Tipo de error: {type(e).__name__}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+    
 @app.post("/generate")
 async def generate_design(request: GenerateRequest):
-    """Generate logos, posters, packages"""
+    """Genera diseños (logos, posters, empaques)"""
     try:
-        # Aquí iría la integración con OpenAI/Nano Banana
-        # Por ahora retornamos URLs de prueba
-        
+        # Por ahora mock - en siguiente script conectaremos DALL-E real
         mock_urls = [
             f"https://picsum.photos/400/400?random={i}&sig={request.type}" 
             for i in range(3)
@@ -70,9 +94,8 @@ async def generate_design(request: GenerateRequest):
 
 @app.post("/edit")
 async def edit_image(request: EditRequest):
-    """Edit images (remove background, recolor, etc.)"""
+    """Edita imágenes"""
     try:
-        # Mock response - aquí iría la integración real
         return {
             "success": True,
             "edited_url": f"https://picsum.photos/400/400?random=edited&sig={request.operation}",
