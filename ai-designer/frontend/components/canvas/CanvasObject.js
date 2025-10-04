@@ -1,83 +1,90 @@
 'use client'
-import { useState } from 'react'
-import Draggable from 'react-draggable'
+import { useState, useRef } from 'react'
 
 export default function CanvasObject({ object, isSelected, onSelect, onUpdate }) {
   const [isDragging, setIsDragging] = useState(false)
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 })
+  const [imageError, setImageError] = useState(false)
+  const objectRef = useRef(null)
 
-  const handleDrag = (e, data) => {
+  const handleMouseDown = (e) => {
+    if (e.button !== 0) return
+    setIsDragging(true)
+    setDragStart({
+      x: e.clientX - object.position.x,
+      y: e.clientY - object.position.y
+    })
+    e.preventDefault()
+  }
+
+  const handleMouseMove = (e) => {
+    if (!isDragging) return
     onUpdate({
       ...object,
-      position: { x: data.x, y: data.y }
+      position: {
+        x: e.clientX - dragStart.x,
+        y: e.clientY - dragStart.y
+      }
     })
   }
 
-  const renderContent = () => {
-    switch (object.type) {
-      case 'image':
-      case 'logo':
-      case 'poster':
-      case 'package':
-        return (
-          <div className="w-full h-full bg-gray-800 border-2 border-gray-600 rounded-lg overflow-hidden">
-            {object.content.url ? (
-              <img 
-                src={object.content.url} 
-                alt={object.content.alt || 'Generated design'}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-gray-400">
-                <div className="text-center">
-                  <div className="text-2xl mb-2">🎨</div>
-                  <div className="text-xs">{object.type}</div>
-                  <div className="text-xs text-gray-500">{object.content.prompt?.slice(0, 30)}...</div>
-                </div>
-              </div>
-            )}
-            {/* Type Badge */}
-            <div className="absolute top-2 left-2 bg-blue-600 text-white px-2 py-1 rounded text-xs">
-              {object.type}
-            </div>
-          </div>
-        )
-      case 'text':
-        return (
-          <div className="w-full h-full bg-gray-700 border-2 border-gray-600 rounded-lg p-4 flex items-center">
-            <p className="text-white text-sm">{object.content.text}</p>
-          </div>
-        )
-      default:
-        return <div className="w-full h-full bg-gray-600 rounded-lg"></div>
-    }
+  const handleMouseUp = () => {
+    setIsDragging(false)
   }
 
+  const imageUrl = typeof object.content === 'string' ? object.content : object.content?.url
+
   return (
-    <Draggable
-      position={object.position}
-      onDrag={handleDrag}
-      onStart={() => setIsDragging(true)}
-      onStop={() => setIsDragging(false)}
+    <div
+      ref={objectRef}
+      className={`absolute cursor-move transition-all ${
+        isSelected ? 'ring-4 ring-blue-400 shadow-2xl z-50' : 'z-10'
+      } ${isDragging ? 'opacity-80 scale-105' : ''}`}
+      style={{
+        left: object.position.x,
+        top: object.position.y,
+        width: object.size.width,
+        height: object.size.height
+      }}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+      onClick={() => !isDragging && onSelect()}
     >
-      <div
-        className={`absolute cursor-move ${
-          isSelected ? 'ring-2 ring-blue-400' : ''
-        } ${isDragging ? 'opacity-80' : ''}`}
-        style={{ 
-          width: object.size.width, 
-          height: object.size.height 
-        }}
-        onClick={() => !isDragging && onSelect()}
-      >
-        {renderContent()}
-        
-        {/* Selection indicator */}
-        {isSelected && (
-          <div className="absolute -top-1 -right-1 bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs">
-            ✓
+      <div className="w-full h-full bg-gray-800 border-2 border-gray-600 rounded-xl overflow-hidden relative shadow-xl hover:shadow-2xl transition-shadow">
+        {imageUrl && !imageError ? (
+          <>
+            <img 
+              src={imageUrl}
+              alt={object.metadata?.prompt?.slice(0, 50) || 'Diseño generado'}
+              className="w-full h-full object-contain bg-white"
+              onError={() => setImageError(true)}
+              draggable={false}
+            />
+            <div className="absolute top-3 left-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-lg backdrop-blur-sm">
+              {object.type}
+            </div>
+            <div className="absolute bottom-3 right-3 bg-black/70 text-white px-3 py-1.5 rounded-lg text-xs backdrop-blur-sm">
+              {object.size.width} × {object.size.height}
+            </div>
+          </>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-gray-400">
+            <div className="text-center p-4">
+              <div className="text-5xl mb-3">🎨</div>
+              <div className="text-sm font-semibold mb-2">{object.type}</div>
+              {imageError && <div className="text-xs text-red-400">Error cargando imagen</div>}
+            </div>
           </div>
         )}
       </div>
-    </Draggable>
+      
+      {isSelected && (
+        <div className="absolute -top-4 -right-4 bg-blue-500 text-white rounded-full w-10 h-10 flex items-center justify-center text-lg font-bold shadow-lg animate-pulse">
+          ✓
+        </div>
+      )}
+    </div>
   )
 }

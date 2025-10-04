@@ -1,8 +1,8 @@
 'use client'
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, forwardRef, useImperativeHandle } from 'react'
 import CanvasObject from './CanvasObject'
 
-export default function InfiniteCanvas({ onObjectsSelected }) {
+const InfiniteCanvas = forwardRef(({ onObjectsSelected }, ref) => {
   const [objects, setObjects] = useState([])
   const [selectedObjects, setSelectedObjects] = useState([])
   const [zoom, setZoom] = useState(1)
@@ -10,6 +10,7 @@ export default function InfiniteCanvas({ onObjectsSelected }) {
   const canvasRef = useRef()
 
   const addObject = useCallback((obj) => {
+    console.log('🎨 Adding object to canvas:', obj) // Debug log
     const newObject = {
       id: Math.random().toString(36).substr(2, 9),
       type: obj.type, // 'image', 'text', 'logo', 'poster', 'package'
@@ -18,9 +19,17 @@ export default function InfiniteCanvas({ onObjectsSelected }) {
       size: obj.size || { width: 200, height: 200 },
       metadata: obj.metadata || {}
     }
-    setObjects(prev => [...prev, newObject])
+    setObjects(prev => {
+      console.log('📦 Current objects:', prev.length, '→ Adding 1 more')
+      return [...prev, newObject]
+    })
     return newObject.id
   }, [])
+
+  // ✨ ESTO ES LO CLAVE: Exponer addObject al componente padre
+  useImperativeHandle(ref, () => ({
+    addObject
+  }), [addObject])
 
   const selectObject = (id) => {
     setSelectedObjects(prev => 
@@ -126,7 +135,8 @@ export default function InfiniteCanvas({ onObjectsSelected }) {
       </div>
     </div>
   )
-}
+})
 
-// Exportar también la función para agregar objetos
-InfiniteCanvas.addObject = null // Se asignará desde el componente padre
+InfiniteCanvas.displayName = 'InfiniteCanvas'
+
+export default InfiniteCanvas

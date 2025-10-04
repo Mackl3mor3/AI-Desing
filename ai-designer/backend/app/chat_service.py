@@ -84,15 +84,17 @@ class ChatService:
                 "content": assistant_message
             })
             
-            # Detectar si debe generar
-            should_generate = assistant_message.startswith("GENERATE:")
+            # Detectar si debe generar (buscar GENERATE: en cualquier parte del mensaje)
+            should_generate = "GENERATE:" in assistant_message
             generation_prompt = None
             display_message = assistant_message
             
             if should_generate:
-                # Extraer prompt de generación
-                generation_prompt = assistant_message.replace("GENERATE:", "").strip()
+                # Extraer todo después de GENERATE:
+                generation_prompt = assistant_message.split("GENERATE:", 1)[1].strip()
                 display_message = "Perfecto, tengo toda la información. Generando tu diseño..."
+                print(f"🎯 Detected GENERATE command")
+                print(f"📝 Prompt: {generation_prompt[:100]}...")
             
             # Extraer sugerencias de quick-replies si existen
             quick_replies = self._extract_quick_replies(assistant_message)
